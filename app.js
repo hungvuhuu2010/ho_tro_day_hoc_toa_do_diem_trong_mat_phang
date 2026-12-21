@@ -49,31 +49,6 @@ answered: false
 
 };
 
-
-// Biến điều khiển góc nhìn và tương tác
-
-let scale = 45;         // Mức zoom tương ứng với CONFIG.scale mặc định
-
-let panX = 0;           // Dịch chuyển tâm theo trục X (pixel)
-
-let panY = 0;           // Dịch chuyển tâm theo trục Y (pixel)
-
-let isDragging = false;
-
-let startX = 0;
-
-let startY = 0;
-
-let totalMoveDistance = 0; // Phân biệt Click chọn điểm và Drag/Pan
-
-
-
-// Cấu hình giới hạn Zoom
-
-const ZOOM_MIN = 15;
-
-const ZOOM_MAX = 200;
-
 /* =====================================================
 DOM
 ===================================================== */
@@ -1065,39 +1040,101 @@ CLICK MẶT PHẲNG
 ===================================================== */
 
 svg.addEventListener("click", event => {
-    if (state.mode !== "plot") return;
-    if (state.answered) return;
 
-    // Nếu người dùng vừa thực hiện kéo màn hình (Pan > 6px) thì KHÔNG tính là click chấm điểm
-    if (totalMoveDistance > 3) return;
 
-    const rect = svg.getBoundingClientRect();
-    const px = event.clientX - rect.left;
-    const py = event.clientY - rect.top;
+if (state.mode !== "plot") return;
+if (state.answered) return;
 
-    const math = svgToMath(px, py);
-    const x = Math.round(math.x);
-    const y = Math.round(math.y);
 
-    const target = state.exercise;
+const rect =
+    svg.getBoundingClientRect();
 
-    if (x === target.x && y === target.y) {
-        showFeedback(plotFeedback, "correct", "Chính xác! Bạn đã đặt điểm đúng vị trí.");
-        state.score++;
-        state.answered = true;
-        drawStudentPoint(target.x, target.y);
-    } else {
-        let message = "Chưa đúng. ";
-        if (x !== target.x) {
-            message += x < target.x ? "Điểm cần sang phải. " : "Điểm cần sang trái. ";
-        }
-        if (y !== target.y) {
-            message += y < target.y ? "Điểm cần lên trên." : "Điểm cần xuống dưới.";
-        }
-        showFeedback(plotFeedback, "wrong", message);
+
+const px =
+    event.clientX -
+    rect.left;
+
+const py =
+    event.clientY -
+    rect.top;
+
+
+const math =
+    svgToMath(px, py);
+
+
+/*
+   Làm tròn về tọa độ nguyên gần nhất.
+   Vì bài tập hiện tại dùng các điểm nguyên.
+*/
+
+const x =
+    Math.round(math.x);
+
+const y =
+    Math.round(math.y);
+
+
+const target =
+    state.exercise;
+
+
+if (
+    x === target.x &&
+    y === target.y
+) {
+
+    showFeedback(
+        plotFeedback,
+        "correct",
+        "Chính xác! Bạn đã đặt điểm đúng vị trí."
+    );
+
+    state.score++;
+
+    state.answered = true;
+
+
+    drawStudentPoint(
+        target.x,
+        target.y
+    );
+
+} else {
+
+    let message =
+        "Chưa đúng. ";
+
+
+    if (x !== target.x) {
+
+        message +=
+            x < target.x
+                ? "Điểm cần sang phải. "
+                : "Điểm cần sang trái. ";
     }
 
-    updateScore();
+
+    if (y !== target.y) {
+
+        message +=
+            y < target.y
+                ? "Điểm cần lên trên."
+                : "Điểm cần xuống dưới.";
+    }
+
+
+    showFeedback(
+        plotFeedback,
+        "wrong",
+        message
+    );
+}
+
+
+updateScore();
+
+
 });
 
 /* =====================================================
@@ -1129,7 +1166,47 @@ svg.appendChild(point);
 TỌA ĐỘ CON TRỎ
 ===================================================== */
 
+svg.addEventListener("mousemove", event => {
 
+
+const rect =
+    svg.getBoundingClientRect();
+
+
+const px =
+    event.clientX -
+    rect.left;
+
+const py =
+    event.clientY -
+    rect.top;
+
+
+const math =
+    svgToMath(px, py);
+
+
+const x =
+    Math.round(math.x * 10) / 10;
+
+const y =
+    Math.round(math.y * 10) / 10;
+
+
+cursorCoords.textContent =
+    `(${x}; ${y})`;
+
+
+});
+
+svg.addEventListener("mouseleave", () => {
+
+
+cursorCoords.textContent =
+    "(0; 0)";
+
+
+});
 
 /* =====================================================
 FEEDBACK
@@ -1242,14 +1319,68 @@ updateViewSize
 
 
 // =========================================================
-// HỖ TRỢ PAN + ZOOM TỐI ƯU CHO MÀN HÌNH CẢM ỨNG & MÁY TÍNH
+// PAN + ZOOM MẶT PHẲNG TỌA ĐỘ
 // =========================================================
 
+let isPanning = false;
+let panStart = {
+    x: 0,
+    y: 0,
+    centerX: 0,
+    centerY: 0
+};
+
+// Giới hạn zoom
+const ZOOM_MIN = 20;
+const ZOOM_MAX = 120;
 
 
 // ---------------------------------------------------------
 // Bắt đầu pan
 // ---------------------------------------------------------
+svg.addEventListener("pointerdown", (event) => {
+
+    // Trong chế độ vẽ điểm, vẫn cho phép click để chọn điểm.
+    // Nhưng chỉ xem là pan khi người dùng thực sự kéo.
+    isPanning = true;
+
+    panStart.x = event.clientX;
+    panStart.y = event.clientY;
+
+    panStart.centerX = view.centerX;
+    panStart.centerY = view.centerY;
+
+    svg.setPointerCapture(event.pointerId);
+});
+
+
+// ---------------------------------------------------------
+// Pan khi kéo
+// ---------------------------------------------------------
+svg.addEventListener("pointermove", (event) => {
+
+    if (!isPanning) return;
+
+    const dx = event.clientX - panStart.x;
+    const dy = event.clientY - panStart.y;
+
+    // Chuyển độ dịch pixel thành độ dịch của hệ tọa độ
+    view.centerX = panStart.centerX + dx;
+    view.centerY = panStart.centerY + dy;
+
+    drawCoordinateSystem();
+
+    // Cập nhật tọa độ con trỏ
+    const rect = svg.getBoundingClientRect();
+
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+
+    const point = svgToMath(px, py);
+
+    cursorCoords.textContent =
+        `(${point.x.toFixed(1)}; ${point.y.toFixed(1)})`;
+});
 
 
 // ---------------------------------------------------------
@@ -1265,13 +1396,46 @@ svg.addEventListener("pointerup", (event) => {
 });
 
 
-
+svg.addEventListener("pointercancel", () => {
+    isPanning = false;
+});
 
 
 // ---------------------------------------------------------
 // Zoom bằng con lăn chuột
 // ---------------------------------------------------------
+svg.addEventListener("wheel", (event) => {
 
+    event.preventDefault();
+
+    const rect = svg.getBoundingClientRect();
+
+    // Vị trí con trỏ trước khi zoom
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+
+    const before = svgToMath(mouseX, mouseY);
+
+    // Zoom
+    const zoomFactor = event.deltaY < 0 ? 1.1 : 0.9;
+
+    const newScale = Math.max(
+        ZOOM_MIN,
+        Math.min(ZOOM_MAX, view.scale * zoomFactor)
+    );
+
+    view.scale = newScale;
+
+    // Tính lại vị trí điểm dưới con trỏ
+    const after = svgToMath(mouseX, mouseY);
+
+    // Điều chỉnh tâm để điểm dưới con trỏ
+    // vẫn nằm đúng vị trí đó sau khi zoom
+    view.centerX += (after.x - before.x) * view.scale;
+    view.centerY -= (after.y - before.y) * view.scale;
+
+    drawCoordinateSystem();
+});
 
 
 // ---------------------------------------------------------
@@ -1289,6 +1453,8 @@ svg.addEventListener("pointerdown", (event) => {
 });
 
 
+// Danh sách pointer đang chạm màn hình
+const activePointers = new Map();
 
 svg.addEventListener("pointerdown", (event) => {
 
@@ -1379,7 +1545,16 @@ svg.addEventListener("pointerup", (event) => {
 });
 
 
+svg.addEventListener("pointercancel", (event) => {
 
+    if (event.pointerType !== "touch") return;
+
+    activePointers.delete(event.pointerId);
+
+    if (activePointers.size < 2) {
+        pinchDistance = null;
+    }
+});
 
 // =====================================================
 // HÀM SINH TỌA ĐỘ VỚI TỶ LỆ 40% TRÊN TRỤC - 60% NGOÀI TRỤC
@@ -1414,14 +1589,21 @@ function generateCoordinate() {
 
     return { x, y };
 }
-/* =====================================================
-KHỞI ĐỘNG
-===================================================== */
 
-updateViewSize();
-generateExercise();
+function openDonate(){
+  const overlay=document.getElementById("donateOverlay");
+  if(overlay) overlay.classList.add("show");
+}
+function closeDonate(){
+  const overlay=document.getElementById("donateOverlay");
+  if(overlay) overlay.classList.remove("show");
+}
+document.addEventListener("keydown",function(event){
+  if(event.key==="Escape") closeDonate();
+});
 
-
+window.openDonate=openDonate;
+window.closeDonate=closeDonate;
 
 const fullscreenBtn = document.getElementById("fullscreen-btn");
 
@@ -1442,395 +1624,11 @@ if (fullscreenBtn) {
         }
     });
 }
+/* =====================================================
+KHỞI ĐỘNG
+===================================================== */
 
+updateViewSize();
+generateExercise();
 
-// =========================================================
-// XỬ LÝ SỰ KIỆN NÚT ZOOM VÀ RESET VIEW
-// =========================================================
-const zoomInBtn = document.getElementById("zoom-in-btn");
-const zoomOutBtn = document.getElementById("zoom-out-btn");
-const zoomResetBtn = document.getElementById("zoom-reset-btn");
 
-// Hàm thực hiện Zoom theo tỉ lệ
-function applyZoom(factor) {
-    const newScale = Math.max(
-        ZOOM_MIN,
-        Math.min(ZOOM_MAX, view.scale * factor)
-    );
-    view.scale = newScale;
-    drawCoordinateSystem();
-}
-
-// Hàm Reset mặt phẳng tọa độ về tâm chính giữa
-function resetView() {
-    view.centerX = 0;
-    view.centerY = 0;
-    updateViewSize(); // Tính lại scale vừa vặn với kích thước màn hình
-}
-
-if (zoomInBtn) {
-    zoomInBtn.addEventListener("click", () => applyZoom(1.2));
-}
-
-if (zoomOutBtn) {
-    zoomOutBtn.addEventListener("click", () => applyZoom(0.8));
-}
-
-if (zoomResetBtn) {
-    zoomResetBtn.addEventListener("click", resetView);
-}
-
-
-/* =========================================================================
-
-   KHỐI XỬ LÝ PAN VÀ ZOOM (SAO CHÉP TỪ DỰ ÁN MẪU & TỐI ƯU CHO DỰ ÁN CẦN CẢI TẠO)
-
-   ========================================================================= */
-
-
-
-
-
-
-
-/* -------------------------------------------------------------------------
-
-   1. CHUYỂN ĐỔI TỌA ĐỘ (Cập nhật theo panX, panY và scale)
-
-   ------------------------------------------------------------------------- */
-
-function mathToSvg(x, y) {
-
-    const parent = viewport || svg.parentElement;
-
-    const width = parent ? parent.clientWidth : (window.innerWidth || 800);
-
-    const height = parent ? parent.clientHeight : (window.innerHeight || 600);
-
-    const centerX = width / 2 + panX;
-
-    const centerY = height / 2 + panY;
-
-
-
-    return {
-
-        x: centerX + x * scale,
-
-        y: centerY - y * scale
-
-    };
-
-}
-
-
-
-function svgToMath(px, py) {
-
-    const parent = viewport || svg.parentElement;
-
-    const width = parent ? parent.clientWidth : (window.innerWidth || 800);
-
-    const height = parent ? parent.clientHeight : (window.innerHeight || 600);
-
-    const centerX = width / 2 + panX;
-
-    const centerY = height / 2 + panY;
-
-
-
-    return {
-
-        x: (px - centerX) / scale,
-
-        y: (centerY - py) / scale
-
-    };
-
-}
-
-
-
-/* -------------------------------------------------------------------------
-
-   2. KHỞI TẠO VÀ ĐĂNG KÝ SỰ KIỆN TƯƠNG TÁC (MOUSE, TOUCH & WHEEL)
-
-   ------------------------------------------------------------------------- */
-
-function initInteraction() {
-
-    const cursorCoords = document.getElementById("cursor-coords");
-
-
-
-    // --- A. TƯƠNG TÁC CHUỘT (MOUSE) ---
-
-    svg.addEventListener("mousedown", (e) => {
-
-        if (e.button !== 0) return; // Chỉ nhận chuột trái
-
-        isDragging = true;
-
-        totalMoveDistance = 0;
-
-        startX = e.clientX - panX;
-
-        startY = e.clientY - panY;
-
-    });
-
-
-
-    window.addEventListener("mousemove", (e) => {
-
-        if (isDragging) {
-
-            const currentPanX = e.clientX - startX;
-
-            const currentPanY = e.clientY - startY;
-
-            
-
-            totalMoveDistance = Math.hypot(currentPanX - panX, currentPanY - panY);
-
-            
-
-            panX = currentPanX;
-
-            panY = currentPanY;
-
-            drawCoordinateSystem(); // Vẽ lại mặt phẳng
-
-        }
-
-
-
-        // Cập nhật tọa độ con trỏ chuột
-
-        const rect = svg.getBoundingClientRect();
-
-        if (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-
-            const px = e.clientX - rect.left;
-
-            const py = e.clientY - rect.top;
-
-            const math = svgToMath(px, py);
-
-            if (cursorCoords) {
-
-                cursorCoords.textContent = `(${Math.round(math.x * 10) / 10}; ${Math.round(math.y * 10) / 10})`;
-
-            }
-
-        }
-
-    });
-
-
-
-    window.addEventListener("mouseup", () => {
-
-        isDragging = false;
-
-    });
-
-
-
-    // --- B. TƯƠNG TÁC CẢM ỨNG (TOUCH CHO MOBILE / TABLET) ---
-
-    let initialPinchDist = null;
-
-
-
-    svg.addEventListener("touchstart", (e) => {
-
-        if (e.touches.length === 1) {
-
-            isDragging = true;
-
-            totalMoveDistance = 0;
-
-            startX = e.touches[0].clientX - panX;
-
-            startY = e.touches[0].clientY - panY;
-
-        } else if (e.touches.length === 2) {
-
-            isDragging = false;
-
-            initialPinchDist = Math.hypot(
-
-                e.touches[0].clientX - e.touches[1].clientX,
-
-                e.touches[0].clientY - e.touches[1].clientY
-
-            );
-
-        }
-
-    }, { passive: true });
-
-
-
-    window.addEventListener("touchmove", (e) => {
-
-        // Pan 1 ngón tay
-
-        if (isDragging && e.touches.length === 1) {
-
-            if (e.cancelable) e.preventDefault(); // Ngăn cuộn trang
-
-
-
-            const currentPanX = e.touches[0].clientX - startX;
-
-            const currentPanY = e.touches[0].clientY - startY;
-
-
-
-            totalMoveDistance = Math.hypot(currentPanX - panX, currentPanY - panY);
-
-
-
-            panX = currentPanX;
-
-            panY = currentPanY;
-
-            drawCoordinateSystem();
-
-        } 
-
-        // Pinch Zoom 2 ngón tay
-
-        else if (e.touches.length === 2 && initialPinchDist) {
-
-            if (e.cancelable) e.preventDefault();
-
-
-
-            const newDist = Math.hypot(
-
-                e.touches[0].clientX - e.touches[1].clientX,
-
-                e.touches[0].clientY - e.touches[1].clientY
-
-            );
-
-
-
-            if (newDist > 0 && initialPinchDist > 0) {
-
-                const zoomFactor = newDist / initialPinchDist;
-
-                scale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, scale * zoomFactor));
-
-                initialPinchDist = newDist;
-
-                drawCoordinateSystem();
-
-            }
-
-        }
-
-    }, { passive: false });
-
-
-
-    window.addEventListener("touchend", () => {
-
-        isDragging = false;
-
-        initialPinchDist = null;
-
-    });
-
-
-
-    // --- C. ZOOM BẰNG CON LĂN CHUỘT (WHEEL) ---
-
-    svg.addEventListener("wheel", (e) => {
-
-        e.preventDefault();
-
-        const zoomFactor = e.deltaY < 0 ? 1.15 : 0.85;
-
-        scale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, scale * zoomFactor));
-
-        drawCoordinateSystem();
-
-    }, { passive: false });
-
-}
-
-
-
-/* -------------------------------------------------------------------------
-
-   3. CÁC NÚT ĐIỀU KHIỂN ZOOM / RESET VIEW
-
-   ------------------------------------------------------------------------- */
-
-function resetView() {
-
-    panX = 0;
-
-    panY = 0;
-
-    
-
-    // Tự động tính lại scale chuẩn fit màn hình
-
-    const parent = viewport || svg.parentElement;
-
-    const width = parent ? parent.clientWidth : 800;
-
-    const height = parent ? parent.clientHeight : 600;
-
-    const padding = 40;
-
-    const scaleX = (width - padding * 2) / (CONFIG.max - CONFIG.min);
-
-    const scaleY = (height - padding * 2) / (CONFIG.max - CONFIG.min);
-
-    
-
-    scale = Math.max(15, Math.min(scaleX, scaleY));
-
-    drawCoordinateSystem();
-
-}
-
-
-
-function applyZoom(factor) {
-
-    scale = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, scale * factor));
-
-    drawCoordinateSystem();
-
-}
-
-
-
-// Lắng nghe các nút zoom ngoài UI
-
-//const zoomInBtn = document.getElementById("zoom-in-btn");
-
-//const zoomOutBtn = document.getElementById("zoom-out-btn");
-
-//const zoomResetBtn = document.getElementById("zoom-reset-btn");
-
-
-
-if (zoomInBtn) zoomInBtn.addEventListener("click", () => applyZoom(1.2));
-
-if (zoomOutBtn) zoomOutBtn.addEventListener("click", () => applyZoom(0.8));
-
-if (zoomResetBtn) zoomResetBtn.addEventListener("click", resetView);
-
-
-
-// Đăng ký khởi chạy sự kiện
-
-initInteraction();
